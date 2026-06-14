@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { View, Text, Switch, StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
+import { View, Text, Switch, StyleSheet, ScrollView, TouchableOpacity, Platform, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -197,7 +197,15 @@ export default function SettingsScreen() {
 
           <View style={styles.divider} />
 
-          <View style={styles.row}>
+          <TouchableOpacity 
+            style={styles.row}
+            onPress={() => {
+              Alert.alert(
+                'About GeoShield',
+                'GeoShield is a location privacy app that protects your exact location by creating a privacy zone around you, sharing only a generalized location with other apps.'
+              );
+            }}
+          >
             <View style={styles.rowIcon}>
               <Ionicons name="shield-checkmark" size={20} color={colors.neutral.textSecondary} />
             </View>
@@ -205,7 +213,7 @@ export default function SettingsScreen() {
               <Text style={typography.body}>About GeoShield</Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color={colors.neutral.border} />
-          </View>
+          </TouchableOpacity>
         </View>
       </ScrollView>
     </SafeAreaView>

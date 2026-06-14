@@ -28,17 +28,17 @@ export default function DashboardScreen() {
   const isTogglingRef = useRef(false);
   // Stable ref so ProtectionDisabledListener never needs to remount when toggle changes
   const toggleProtectionRef = useRef<(enabled: boolean) => Promise<void>>(
-    async () => {}
+    async () => { }
   );
-  const NORMAL_LOCATION_UPDATE_INTERVAL_MS = 120000;
+  const NORMAL_LOCATION_UPDATE_INTERVAL_MS = 5000;
   const MOCK_LOCATION_UPDATE_INTERVAL_MS = 1000;
 
-  const { 
-    realLocation, 
-    protectedLocation, 
+  const {
+    realLocation,
+    protectedLocation,
     privacyMetrics,
     privacyMode,
-    setRealLocation, 
+    setRealLocation,
     setProtectedLocation,
     setPrivacyMetrics,
     clearProtectedLocation,
@@ -54,7 +54,7 @@ export default function DashboardScreen() {
   const backendBaseUrl = useRef(getApiBaseUrl());
 
   // Mock location hook for system-wide location spoofing
-  const { 
+  const {
     isSetupComplete: isMockLocationSetup,
     isRunning: isMockLocationRunning,
     startProtectionService,
@@ -99,19 +99,90 @@ export default function DashboardScreen() {
     let result = await manager.processLocation(latitude, longitude, speed);
     let profile = result.profile;
 
+    // if (!profile) {
+    //   if (!hasLoggedBackendError.current) {
+    //     console.log('API error, using offline profile');
+    //     hasLoggedBackendError.current = true;
+    //   }
+    //   profile = buildFallbackProfile(latitude, longitude);
+    //   manager.setProfile(profile);
+    //   result = await manager.processLocation(latitude, longitude, speed);
+    //   setIsConnected(false);
+    // } else {
+    //   setIsConnected(true);
+    //   hasLoggedBackendError.current = false;
+    // }
+
+    // const metrics = { k: profile.k, l: profile.l, epsilon: profile.epsilon };
+    // lastMetricsRef.current = metrics;
+    // setPrivacyMetrics(metrics);
+    // recordActivity(true);
+
+    // const profileParams: PrivacyProfileParams = {
+    //   zoneCenterLat: profile.zone_center_lat,
+    //   zoneCenterLng: profile.zone_center_lng,
+    //   zoneRadiusMeters: profile.zone_radius_meters,
+    //   epsilon: profile.epsilon,
+    // };
+
+    // const lastProfile = lastProfileRef.current;
+    // const profileChanged =
+    //   !lastProfile ||
+    //   lastProfile.zone_center_lat !== profile.zone_center_lat ||
+    //   lastProfile.zone_center_lng !== profile.zone_center_lng ||
+    //   lastProfile.zone_radius_meters !== profile.zone_radius_meters ||
+    //   lastProfile.epsilon !== profile.epsilon;
+
+    // if (profileChanged) {
+    //   lastProfileRef.current = profile;
+    //   if (isMockLocationRunning) {
+    //     await updatePrivacyProfile(profileParams);
+    //   }
+    // }
+
+    // if (Platform.OS !== 'android' || !isMockLocationRunning) {
+    //   if (result.protectedLocation) {
+    //     setProtectedLocation(
+    //       result.protectedLocation.latitude,
+    //       result.protectedLocation.longitude,
+    //       metrics
+    //     );
+    //   } else {
+    //     const pLat = latitude + fallbackOffsetRef.current.lat;
+    //     const pLon = longitude + fallbackOffsetRef.current.lon;
+    //     setProtectedLocation(pLat, pLon, metrics);
+    //   }
+    // }
+    // ─── OFFLINE MODE (API ERROR) ──────────────────────────────────
     if (!profile) {
       if (!hasLoggedBackendError.current) {
-        console.log('API error, using offline profile');
+        console.log('API error, forcing hardcoded offline offset');
         hasLoggedBackendError.current = true;
       }
-      profile = buildFallbackProfile(latitude, longitude);
-      manager.setProfile(profile);
-      result = await manager.processLocation(latitude, longitude, speed);
       setIsConnected(false);
-    } else {
-      setIsConnected(true);
-      hasLoggedBackendError.current = false;
+
+      // 1. Setup hardcoded fallback metrics
+      const fallbackMetrics = { k: 5, l: 3, epsilon: 0.5 };
+      lastMetricsRef.current = fallbackMetrics;
+      setPrivacyMetrics(fallbackMetrics);
+      recordActivity(true);
+
+      // 2. Force the hardcoded offset calculation directly
+      const pLat = latitude + fallbackOffsetRef.current.lat;
+      const pLon = longitude + fallbackOffsetRef.current.lon;
+
+      // 3. Update the UI directly
+      if (Platform.OS !== 'android' || !isMockLocationRunning) {
+        setProtectedLocation(pLat, pLon, fallbackMetrics);
+      }
+
+      // Short-circuit the function right here
+      return { latitude: pLat, longitude: pLon }; 
     }
+
+    // ─── ONLINE MODE (API SUCCESS) ─────────────────────────────────
+    setIsConnected(true);
+    hasLoggedBackendError.current = false;
 
     const metrics = { k: profile.k, l: profile.l, epsilon: profile.epsilon };
     lastMetricsRef.current = metrics;
@@ -147,10 +218,6 @@ export default function DashboardScreen() {
           result.protectedLocation.longitude,
           metrics
         );
-      } else {
-        const pLat = latitude + fallbackOffsetRef.current.lat;
-        const pLon = longitude + fallbackOffsetRef.current.lon;
-        setProtectedLocation(pLat, pLon, metrics);
       }
     }
 
@@ -315,7 +382,7 @@ export default function DashboardScreen() {
     return () => {
       subscription.remove();
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // Empty deps: register once on mount, use ref for latest callback
 
   // Keep UI in sync with the protected coordinates used by the native service
@@ -408,7 +475,7 @@ export default function DashboardScreen() {
           // Use expo-location (fused provider).
           const updateIntervalMs = NORMAL_LOCATION_UPDATE_INTERVAL_MS;
           console.log('Using expo-location (mock inactive)');
-          
+
           locationSubscription = await Location.watchPositionAsync(
             {
               accuracy: Location.Accuracy.Balanced,
@@ -426,8 +493,12 @@ export default function DashboardScreen() {
               setRealLocation(latitude, longitude);
               setIsLoading(false);
 
-              clearProtectedLocation();
-              recordActivity(false);
+              if (useLocationStore.getState().privacyMode === 'protected') {
+                await applyPrivacyProfile(latitude, longitude, speed);
+              } else {
+                clearProtectedLocation();
+                recordActivity(false);
+              }
             }
           );
         }
@@ -462,7 +533,7 @@ export default function DashboardScreen() {
   ]);
 
   // Display values
-  const displayRealLocation = realLocation 
+  const displayRealLocation = realLocation
     ? { lat: realLocation.latitude, lng: realLocation.longitude }
     : null;
 
@@ -484,7 +555,7 @@ export default function DashboardScreen() {
   return (
     <SafeAreaView style={globalStyles.screenContainer}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        
+
         {/* Header Section */}
         <View style={styles.header}>
           <View>
@@ -493,7 +564,7 @@ export default function DashboardScreen() {
           </View>
           <View style={styles.statusIndicator}>
             <View style={[
-              styles.statusDot, 
+              styles.statusDot,
               { backgroundColor: isConnected ? colors.semantic.success : colors.semantic.warning }
             ]} />
             <Text style={typography.caption}>
@@ -535,8 +606,8 @@ export default function DashboardScreen() {
               <View>
                 <Text style={typography.label}>System-Wide Protection</Text>
                 <Text style={typography.caption}>
-                  {isMockLocationRunning 
-                    ? 'Other apps see protected location' 
+                  {isMockLocationRunning
+                    ? 'Other apps see protected location'
                     : 'Tap to enable for all apps'}
                 </Text>
               </View>
@@ -585,17 +656,17 @@ export default function DashboardScreen() {
         </View>
 
         {/* Location Info Card */}
-        <LocationInfoCard 
-          realLocation={displayRealLocation || { lat: 0, lng: 0 }} 
-          protectedLocation={displayProtectedLocation || { lat: 0, lng: 0 }} 
+        <LocationInfoCard
+          realLocation={displayRealLocation || { lat: 0, lng: 0 }}
+          protectedLocation={displayProtectedLocation || { lat: 0, lng: 0 }}
         />
 
         {/* Privacy Parameters */}
         <View style={styles.paramsSection}>
-          <PrivacyParameterCard 
-            kValue={displayMetrics.k} 
-            lValue={displayMetrics.l} 
-            epsilon={displayMetrics.epsilon} 
+          <PrivacyParameterCard
+            kValue={displayMetrics.k}
+            lValue={displayMetrics.l}
+            epsilon={displayMetrics.epsilon}
           />
         </View>
 
