@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.ml.model_loader import get_model
-from app.schemas.location_schema import LocationRequest, LocationResponse
+from app.schemas.location_schema import LocationRequest, PrivacyProfileResponse
 from app.services.location_service import build_feature_vector
 from app.services.privacy_engine import protect_location
 
@@ -39,14 +39,14 @@ def health_check():
 
 # ── Location protection ──────────────────────────────────────────────────────
 
-@router.post("/protect-location", response_model=LocationResponse)
+@router.post("/protect-location", response_model=PrivacyProfileResponse)
 def protect_location_endpoint(
     req: LocationRequest,
     db: Session = Depends(get_db),
 ):
     """
     Receive a real location, run the full privacy pipeline,
-    and return a protected location.
+    and return a privacy profile (zone + epsilon).
     """
     logger.info(
         "📍 Incoming request — lat=%.6f lon=%.6f speed=%.2f ts=%s",
@@ -91,14 +91,16 @@ def protect_location_endpoint(
         raise HTTPException(status_code=500, detail="Privacy engine failed.")
 
     logger.info(
-        "🛡️ Protected — lat=%.6f lon=%.6f  k=%d l=%d ε=%.4f",
-        result["protected_latitude"], result["protected_longitude"],
+        "🛡️ Zone — center=(%.6f, %.6f) radius=%dm  k=%d l=%d ε=%.4f",
+        result["zone_center_lat"], result["zone_center_lng"],
+        result["zone_radius_meters"],
         result["k"], result["l"], result["epsilon"],
     )
 
-    return LocationResponse(
-        protected_latitude=result["protected_latitude"],
-        protected_longitude=result["protected_longitude"],
+    return PrivacyProfileResponse(
+        zone_center_lat=result["zone_center_lat"],
+        zone_center_lng=result["zone_center_lng"],
+        zone_radius_meters=result["zone_radius_meters"],
         k=result["k"],
         l=result["l"],
         epsilon=result["epsilon"],

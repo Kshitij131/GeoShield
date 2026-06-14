@@ -15,11 +15,12 @@ export interface ActivityLogItemProps {
 export function ActivityLogItem({ appName, iconName = 'apps', timestamp, isProtected }: ActivityLogItemProps) {
   const statusColor = isProtected ? colors.semantic.success : colors.semantic.warning;
   const statusText = isProtected ? 'Protected' : 'Exact';
+  const iconColor = isProtected ? colors.primary.main : colors.semantic.warning;
 
   return (
     <View style={styles.container}>
       <View style={styles.appIconWrapper}>
-        <Ionicons name={iconName as any} size={24} color={colors.primary.main} />
+        <Ionicons name={iconName as any} size={24} color={iconColor} />
       </View>
       
       <View style={styles.content}>

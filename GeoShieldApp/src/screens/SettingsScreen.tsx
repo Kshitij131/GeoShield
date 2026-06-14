@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { View, Text, Switch, StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -10,13 +10,33 @@ import { spacing } from '../theme/spacing';
 import { colors } from '../theme/colors';
 import { RootStackParamList } from '../navigation/RootNavigator';
 import MockLocationModule from '../native/MockLocationModule';
+import { checkHealth, getApiBaseUrl } from '../api/privacyService';
+import { useLocationStore } from '../store/useLocationStore';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
 export default function SettingsScreen() {
   const navigation = useNavigation<NavigationProp>();
-  const [logsEnabled, setLogsEnabled] = useState(true);
   const [mockLocationReady, setMockLocationReady] = useState(false);
+  const [backendStatus, setBackendStatus] = useState<'checking' | 'online' | 'offline'>('checking');
+
+  const {
+    logsEnabled,
+    setLogsEnabled,
+    privacyMode,
+    setPrivacyMode,
+    clearProtectedLocation,
+  } = useLocationStore();
+
+  const isProtected = privacyMode === 'protected';
+  const backendUrl = useMemo(() => getApiBaseUrl(), []);
+
+  const toggleProtection = useCallback((enabled: boolean) => {
+    setPrivacyMode(enabled ? 'protected' : 'exact');
+    if (!enabled) {
+      clearProtectedLocation();
+    }
+  }, [clearProtectedLocation, setPrivacyMode]);
 
   useEffect(() => {
     const checkMockLocationStatus = async () => {
@@ -29,9 +49,39 @@ export default function SettingsScreen() {
         }
       }
     };
+
+    const checkBackendHealth = async () => {
+      try {
+        const health = await checkHealth();
+        setBackendStatus(health.status === 'ok' ? 'online' : 'offline');
+      } catch (error) {
+        setBackendStatus('offline');
+      }
+    };
     
     checkMockLocationStatus();
+    checkBackendHealth();
+    const healthInterval = setInterval(checkBackendHealth, 30000);
+    return () => {
+      clearInterval(healthInterval);
+    };
   }, []);
+
+  const backendStatusText = backendStatus === 'online'
+    ? 'Active'
+    : backendStatus === 'checking'
+      ? 'Checking'
+      : 'Offline';
+  const backendStatusColor = backendStatus === 'online'
+    ? colors.semantic.success
+    : backendStatus === 'checking'
+      ? colors.neutral.textSecondary
+      : colors.semantic.warning;
+  const backendStatusDetail = backendStatus === 'online'
+    ? `Connected to ${backendUrl}`
+    : backendStatus === 'checking'
+      ? 'Checking server status'
+      : `Unable to reach ${backendUrl}`;
 
   return (
     <SafeAreaView style={globalStyles.screenContainer}>
@@ -49,9 +99,28 @@ export default function SettingsScreen() {
             </View>
             <View style={styles.rowContent}>
               <Text style={typography.body}>Backend Connection</Text>
-              <Text style={typography.caption}>Connected to Privacy Server</Text>
+              <Text style={typography.caption}>{backendStatusDetail}</Text>
             </View>
-            <Text style={[typography.body, { color: colors.semantic.success, fontWeight: '600' }]}>Active</Text>
+            <Text style={[typography.body, { color: backendStatusColor, fontWeight: '600' }]}>{backendStatusText}</Text>
+          </View>
+
+          <View style={styles.divider} />
+
+          <View style={styles.row}>
+            <View style={styles.rowIcon}>
+              <Ionicons name="shield-checkmark" size={20} color={colors.primary.main} />
+            </View>
+            <View style={styles.rowContent}>
+              <Text style={typography.body}>Location Protection</Text>
+              <Text style={typography.caption}>
+                {isProtected ? 'Share protected location with apps' : 'Share exact location with apps'}
+              </Text>
+            </View>
+            <Switch
+              value={isProtected}
+              onValueChange={toggleProtection}
+              trackColor={{ false: colors.neutral.border, true: colors.semantic.success }}
+            />
           </View>
 
           <View style={styles.divider} />

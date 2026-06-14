@@ -5,13 +5,14 @@ export interface PrivacyLocationRequest {
   timestamp: string;
 }
 
-export interface PrivacyLocationResponse {
-  protected_latitude: number;
-  protected_longitude: number;
-  privacy_status: 'protected' | 'exact';
+export interface PrivacyProfileResponse {
+  zone_center_lat: number;
+  zone_center_lng: number;
+  zone_radius_meters: number;
+  epsilon: number;
   k: number;
   l: number;
-  epsilon: number;
+  privacy_status: 'protected' | 'exact';
 }
 
 /**
@@ -22,18 +23,18 @@ export const protectLocation = async (
   lon: number,
   speed: number,
   timestamp: string
-): Promise<PrivacyLocationResponse> => {
+): Promise<PrivacyProfileResponse> => {
   // Simulate network delay
   await new Promise((resolve) => setTimeout(resolve, 800));
 
-  // Simulate applying Laplace noise/k-anonymity by shifting coordinates
-  // Shift by roughly up to 500 meters
-  const latShift = (Math.random() - 0.5) * 0.004;
-  const lonShift = (Math.random() - 0.5) * 0.004;
+  // Simulate a zone center near the user with a fixed radius
+  const centerLat = lat + (Math.random() - 0.5) * 0.001;
+  const centerLon = lon + (Math.random() - 0.5) * 0.001;
 
   return {
-    protected_latitude: lat + latShift,
-    protected_longitude: lon + lonShift,
+    zone_center_lat: centerLat,
+    zone_center_lng: centerLon,
+    zone_radius_meters: 500,
     privacy_status: 'protected',
     k: Math.floor(Math.random() * 5) + 3, // k-anonymity between 3 and 7
     l: Math.floor(Math.random() * 3) + 2, // l-diversity between 2 and 4

@@ -9,18 +9,45 @@ interface RealLocationData {
   timestamp: number;
 }
 
+export interface PrivacyProfileParams {
+  zoneCenterLat: number;
+  zoneCenterLng: number;
+  zoneRadiusMeters: number;
+  epsilon: number;
+}
+
+export interface BackendConfigParams {
+  baseUrl: string;
+  authToken?: string | null;
+}
+
 interface GeoShieldLocationInterface {
-  startMockLocation(latitude: number, longitude: number): Promise<boolean>;
-  updateMockLocation(latitude: number, longitude: number): Promise<boolean>;
-  stopMockLocation(): Promise<boolean>;
+  startProtectionService(
+    zoneCenterLat: number,
+    zoneCenterLng: number,
+    zoneRadiusMeters: number,
+    epsilon: number,
+    backendBaseUrl: string,
+    authToken: string | null
+  ): Promise<boolean>;
+  updatePrivacyProfile(
+    zoneCenterLat: number,
+    zoneCenterLng: number,
+    zoneRadiusMeters: number,
+    epsilon: number
+  ): Promise<boolean>;
+  stopProtectionService(): Promise<boolean>;
   isMockLocationAppEnabled(): Promise<boolean>;
   isServiceRunning(): Promise<boolean>;
   openDeveloperOptions(): Promise<boolean>;
   isDeveloperOptionsEnabled(): Promise<boolean>;
-  startRealGpsListener(): Promise<boolean>;
-  stopRealGpsListener(): Promise<boolean>;
   getLastRealLocation(): Promise<RealLocationData | null>;
 }
+
+const EVENT_PROTECTION_DISABLED = 'ProtectionDisabled';
+const EVENT_PROTECTED_LOCATION_UPDATE = 'ProtectedLocationUpdate';
+const EVENT_ZONE_EXPIRED = 'PrivacyZoneExpired';
+const EVENT_PRIVACY_PROFILE_UPDATED = 'PrivacyProfileUpdated';
 
 const LINKING_ERROR =
   `The package 'GeoShieldLocation' doesn't seem to be linked. Make sure: \n\n` +
@@ -56,44 +83,54 @@ const eventEmitter = NativeModules.GeoShieldLocation
  */
 export const MockLocationModule = {
   /**
-   * Start mock location service with given coordinates
-   * @param latitude - Latitude coordinate
-   * @param longitude - Longitude coordinate
+   * Start the protection service with the cached privacy profile
    * @returns Promise<boolean> - true if started successfully
    * @throws Error if app is not set as mock location provider
    */
-  startMockLocation: async (latitude: number, longitude: number): Promise<boolean> => {
+  startProtectionService: async (
+    profile: PrivacyProfileParams,
+    backendConfig: BackendConfigParams
+  ): Promise<boolean> => {
     if (Platform.OS !== 'android') {
       console.warn('Mock location is only supported on Android');
       return false;
     }
-    return GeoShieldLocationNative.startMockLocation(latitude, longitude);
+    return GeoShieldLocationNative.startProtectionService(
+      profile.zoneCenterLat,
+      profile.zoneCenterLng,
+      profile.zoneRadiusMeters,
+      profile.epsilon,
+      backendConfig.baseUrl,
+      backendConfig.authToken ?? null
+    );
   },
 
   /**
-   * Update mock location coordinates while service is running
-   * @param latitude - New latitude coordinate
-   * @param longitude - New longitude coordinate
-   * @returns Promise<boolean> - true if updated successfully
+   * Update the cached privacy profile while service is running
    */
-  updateMockLocation: async (latitude: number, longitude: number): Promise<boolean> => {
+  updatePrivacyProfile: async (profile: PrivacyProfileParams): Promise<boolean> => {
     if (Platform.OS !== 'android') {
       console.warn('Mock location is only supported on Android');
       return false;
     }
-    return GeoShieldLocationNative.updateMockLocation(latitude, longitude);
+    return GeoShieldLocationNative.updatePrivacyProfile(
+      profile.zoneCenterLat,
+      profile.zoneCenterLng,
+      profile.zoneRadiusMeters,
+      profile.epsilon
+    );
   },
 
   /**
-   * Stop mock location service
+   * Stop the protection service
    * @returns Promise<boolean> - true if stopped successfully
    */
-  stopMockLocation: async (): Promise<boolean> => {
+  stopProtectionService: async (): Promise<boolean> => {
     if (Platform.OS !== 'android') {
       console.warn('Mock location is only supported on Android');
       return false;
     }
-    return GeoShieldLocationNative.stopMockLocation();
+    return GeoShieldLocationNative.stopProtectionService();
   },
 
   /**
@@ -143,30 +180,6 @@ export const MockLocationModule = {
   },
 
   /**
-   * Start listening to real GPS location (bypasses mock location)
-   * This reads directly from GPS hardware, not the fused/mock provider
-   * @returns Promise<boolean> - true if started successfully
-   */
-  startRealGpsListener: async (): Promise<boolean> => {
-    if (Platform.OS !== 'android') {
-      console.warn('Real GPS listener is only supported on Android');
-      return false;
-    }
-    return GeoShieldLocationNative.startRealGpsListener();
-  },
-
-  /**
-   * Stop listening to real GPS location
-   * @returns Promise<boolean> - true if stopped successfully
-   */
-  stopRealGpsListener: async (): Promise<boolean> => {
-    if (Platform.OS !== 'android') {
-      return false;
-    }
-    return GeoShieldLocationNative.stopRealGpsListener();
-  },
-
-  /**
    * Get the last known real GPS location (not mock)
    * @returns Promise<RealLocationData | null> - location data or null
    */
@@ -188,6 +201,45 @@ export const MockLocationModule = {
       return { remove: () => {} };
     }
     return eventEmitter.addListener('RealLocationUpdate', callback);
+  },
+
+  addProtectedLocationListener: (callback: (location: RealLocationData) => void) => {
+    if (!eventEmitter) {
+      console.warn('Event emitter not available');
+      return { remove: () => {} };
+    }
+    return eventEmitter.addListener(EVENT_PROTECTED_LOCATION_UPDATE, callback);
+  },
+
+  addZoneExpiredListener: (callback: (payload: { distance_meters?: number }) => void) => {
+    if (!eventEmitter) {
+      console.warn('Event emitter not available');
+      return { remove: () => {} };
+    }
+    return eventEmitter.addListener(EVENT_ZONE_EXPIRED, callback);
+  },
+
+  addPrivacyProfileUpdatedListener: (callback: (payload: {
+    zone_center_lat: number;
+    zone_center_lng: number;
+    zone_radius_meters: number;
+    epsilon: number;
+    k: number;
+    l: number;
+  }) => void) => {
+    if (!eventEmitter) {
+      console.warn('Event emitter not available');
+      return { remove: () => {} };
+    }
+    return eventEmitter.addListener(EVENT_PRIVACY_PROFILE_UPDATED, callback);
+  },
+
+  addProtectionDisabledListener: (callback: (payload: { reason?: string }) => void) => {
+    if (!eventEmitter) {
+      console.warn('Event emitter not available');
+      return { remove: () => {} };
+    }
+    return eventEmitter.addListener(EVENT_PROTECTION_DISABLED, callback);
   },
 
   /**

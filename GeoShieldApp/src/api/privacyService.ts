@@ -17,13 +17,14 @@ export interface PrivacyLocationRequest {
   timestamp: string;
 }
 
-export interface PrivacyLocationResponse {
-  protected_latitude: number;
-  protected_longitude: number;
-  privacy_status: 'protected' | 'exact';
+export interface PrivacyProfileResponse {
+  zone_center_lat: number;
+  zone_center_lng: number;
+  zone_radius_meters: number;
+  epsilon: number;
   k: number;
   l: number;
-  epsilon: number;
+  privacy_status: 'protected' | 'exact';
 }
 
 export interface HealthCheckResponse {
@@ -48,7 +49,7 @@ export const protectLocation = async (
   longitude: number,
   speed: number = 0,
   timestamp?: string
-): Promise<PrivacyLocationResponse> => {
+): Promise<PrivacyProfileResponse> => {
   const request: PrivacyLocationRequest = {
     latitude,
     longitude,
@@ -56,7 +57,7 @@ export const protectLocation = async (
     timestamp: timestamp || new Date().toISOString(),
   };
 
-  const response = await api.post<PrivacyLocationResponse>(
+  const response = await api.post<PrivacyProfileResponse>(
     API_CONFIG.ENDPOINTS.PROTECT_LOCATION, 
     request
   );

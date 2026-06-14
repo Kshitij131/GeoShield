@@ -2,7 +2,7 @@ from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
-    DATABASE_HOST: str = "host.docker.internal"
+    DATABASE_HOST: str = "localhost"
     DATABASE_PORT: int = 5432
     DATABASE_USER: str = "postgres"
     DATABASE_PASSWORD: str = "admin"
@@ -20,3 +20,6 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+print("DATABASE_HOST =", settings.DATABASE_HOST)
+print("DATABASE_URL =", settings.DATABASE_URL)

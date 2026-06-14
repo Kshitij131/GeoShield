@@ -5,9 +5,8 @@ Steps:
   1.  Predict  k, l, ε  using the trained RandomForest model
   2.  Perform k‑anonymity clustering  (k nearest users)
   3.  Compute cluster centroid
-  4.  Validate l‑diversity  (at least l unique POI categories nearby)
-  5.  Apply Laplace noise  (differential privacy)
-  6.  Return protected location
+    4.  Validate l‑diversity  (at least l unique POI categories nearby)
+    5.  Return privacy zone profile (centroid + radius)
 """
 
 import numpy as np
@@ -15,7 +14,6 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.ml.model_loader import get_model
-from app.utils.laplace_mechanism import add_laplace_noise
 
 
 # ── Step 1 — Predict privacy parameters ──────────────────────────────────────
@@ -78,7 +76,7 @@ def _check_l_diversity(
     initial_radius: int = 500,
     max_radius: int = 5000,
     step: int = 500,
-) -> bool:
+) -> dict:
     """
     Verify that at least *l* distinct POI categories exist within
     the given radius of the centroid.  If not, widen the radius up to
@@ -101,19 +99,10 @@ def _check_l_diversity(
         ).scalar()
 
         if result >= l:
-            return True
+            return {"satisfied": True, "radius": radius}
         radius += step
 
-    return False
-
-
-# ── Step 4 — Laplace noise ───────────────────────────────────────────────────
-
-def _apply_laplace(lat: float, lon: float, epsilon: float) -> tuple:
-    """Add differential‑privacy noise to centroid coordinates."""
-    noised_lat = add_laplace_noise(lat, epsilon)
-    noised_lon = add_laplace_noise(lon, epsilon)
-    return noised_lat, noised_lon
+    return {"satisfied": False, "radius": max_radius}
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
@@ -125,9 +114,9 @@ def protect_location(
     features: list,
 ) -> dict:
     """
-    Full privacy pipeline:
-      context features → predict k,l,ε → k‑anonymity cluster
-      → l‑diversity check → Laplace noise → protected location.
+        Full privacy pipeline:
+            context features → predict k,l,ε → k‑anonymity cluster
+            → l‑diversity check → privacy zone profile.
     """
     # 1. Predict privacy parameters
     params = predict_privacy_params(features)
@@ -146,17 +135,14 @@ def protect_location(
         centroid_lat, centroid_lon = latitude, longitude
 
     # 4. L‑diversity validation
-    l_diverse = _check_l_diversity(db, centroid_lat, centroid_lon, l)
-
-    # 5. Apply Laplace mechanism
-    protected_lat, protected_lon = _apply_laplace(centroid_lat, centroid_lon, epsilon)
+    l_diversity_result = _check_l_diversity(db, centroid_lat, centroid_lon, l)
 
     return {
-        "protected_latitude": round(protected_lat, 6),
-        "protected_longitude": round(protected_lon, 6),
+        "zone_center_lat": round(centroid_lat, 6),
+        "zone_center_lng": round(centroid_lon, 6),
+        "zone_radius_meters": int(l_diversity_result["radius"]),
         "k": k,
         "l": l,
         "epsilon": epsilon,
-        "l_diversity_satisfied": l_diverse,
         "privacy_status": "protected",
     }

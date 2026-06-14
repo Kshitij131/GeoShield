@@ -32,6 +32,7 @@ async def lifespan(app: FastAPI):
     logger.info("Initialising database (PostGIS + tables) …")
     init_db()
     logger.info("✅ Database initialised.")
+    
 
     logger.info("Loading ML model …")
     load_model()

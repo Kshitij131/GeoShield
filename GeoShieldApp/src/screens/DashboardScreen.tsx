@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity } from 'react-native';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Switch, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { colors } from '../theme/colors';
@@ -12,32 +12,274 @@ import { PrivacyParameterCard } from '../components/PrivacyParameterCard';
 import { OSMMapView } from '../components/OSMMapView';
 import { useLocationStore } from '../store/useLocationStore';
 import { useMockLocation } from '../native/useMockLocation';
-import MockLocationModule from '../native/MockLocationModule';
-import { protectLocation, checkHealth } from '../api/privacyService';
+import MockLocationModule, { PrivacyProfileParams } from '../native/MockLocationModule';
+import { checkHealth, getApiBaseUrl } from '../api/privacyService';
+import { createPrivacyZoneManager, PrivacyProfile } from '../services/privacyZoneManager';
 
 export default function DashboardScreen() {
-  const [isProtected, setIsProtected] = useState(true);
   const [isConnected, setIsConnected] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const hasLoggedBackendError = useRef(false);
+  const lastUpdateRef = useRef(0);
+  const updateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ignoreFusedLocationUntil = useRef(0);
+  // Guard: prevents concurrent/repeated toggleProtection calls (fixes log spam)
+  const isTogglingRef = useRef(false);
+  // Stable ref so ProtectionDisabledListener never needs to remount when toggle changes
+  const toggleProtectionRef = useRef<(enabled: boolean) => Promise<void>>(
+    async () => {}
+  );
+  const NORMAL_LOCATION_UPDATE_INTERVAL_MS = 120000;
+  const MOCK_LOCATION_UPDATE_INTERVAL_MS = 1000;
 
   const { 
     realLocation, 
     protectedLocation, 
     privacyMetrics,
-    mockLocation,
+    privacyMode,
     setRealLocation, 
-    setProtectedLocation 
+    setProtectedLocation,
+    setPrivacyMetrics,
+    clearProtectedLocation,
+    setPrivacyMode,
+    logsEnabled,
+    addActivityLog,
   } = useLocationStore();
+
+  const isProtected = privacyMode === 'protected';
+  const zoneManagerRef = useRef(createPrivacyZoneManager());
+  const lastProfileRef = useRef<PrivacyProfile | null>(null);
+  const lastMetricsRef = useRef<{ k: number; l: number; epsilon: number } | null>(null);
+  const backendBaseUrl = useRef(getApiBaseUrl());
 
   // Mock location hook for system-wide location spoofing
   const { 
     isSetupComplete: isMockLocationSetup,
     isRunning: isMockLocationRunning,
-    startMockLocation,
-    stopMockLocation,
+    startProtectionService,
+    updatePrivacyProfile,
+    stopProtectionService,
   } = useMockLocation();
+
+  const recordActivity = useCallback((protectedMode: boolean) => {
+    if (!logsEnabled) {
+      return;
+    }
+
+    const label = protectedMode ? 'Protected Apps' : 'Exact Location';
+    addActivityLog({
+      appName: label,
+      iconName: protectedMode ? 'shield-checkmark' : 'location',
+      timestamp: new Date().toISOString(),
+      isProtected: protectedMode,
+    });
+  }, [addActivityLog, logsEnabled]);
+
+  // Stable offset for fallback when backend is unreachable
+  const fallbackOffsetRef = useRef({
+    lat: (Math.random() - 0.5) * 0.004,
+    lon: (Math.random() - 0.5) * 0.004
+  });
+
+  const buildFallbackProfile = useCallback((latitude: number, longitude: number): PrivacyProfile => {
+    return {
+      zone_center_lat: latitude,
+      zone_center_lng: longitude,
+      zone_radius_meters: 500,
+      epsilon: 0.5,
+      k: 5,
+      l: 3,
+      privacy_status: 'protected',
+    };
+  }, []);
+
+  const applyPrivacyProfile = useCallback(async (latitude: number, longitude: number, speed: number) => {
+    const manager = zoneManagerRef.current;
+    let result = await manager.processLocation(latitude, longitude, speed);
+    let profile = result.profile;
+
+    if (!profile) {
+      if (!hasLoggedBackendError.current) {
+        console.log('API error, using offline profile');
+        hasLoggedBackendError.current = true;
+      }
+      profile = buildFallbackProfile(latitude, longitude);
+      manager.setProfile(profile);
+      result = await manager.processLocation(latitude, longitude, speed);
+      setIsConnected(false);
+    } else {
+      setIsConnected(true);
+      hasLoggedBackendError.current = false;
+    }
+
+    const metrics = { k: profile.k, l: profile.l, epsilon: profile.epsilon };
+    lastMetricsRef.current = metrics;
+    setPrivacyMetrics(metrics);
+    recordActivity(true);
+
+    const profileParams: PrivacyProfileParams = {
+      zoneCenterLat: profile.zone_center_lat,
+      zoneCenterLng: profile.zone_center_lng,
+      zoneRadiusMeters: profile.zone_radius_meters,
+      epsilon: profile.epsilon,
+    };
+
+    const lastProfile = lastProfileRef.current;
+    const profileChanged =
+      !lastProfile ||
+      lastProfile.zone_center_lat !== profile.zone_center_lat ||
+      lastProfile.zone_center_lng !== profile.zone_center_lng ||
+      lastProfile.zone_radius_meters !== profile.zone_radius_meters ||
+      lastProfile.epsilon !== profile.epsilon;
+
+    if (profileChanged) {
+      lastProfileRef.current = profile;
+      if (isMockLocationRunning) {
+        await updatePrivacyProfile(profileParams);
+      }
+    }
+
+    if (Platform.OS !== 'android' || !isMockLocationRunning) {
+      if (result.protectedLocation) {
+        setProtectedLocation(
+          result.protectedLocation.latitude,
+          result.protectedLocation.longitude,
+          metrics
+        );
+      } else {
+        const pLat = latitude + fallbackOffsetRef.current.lat;
+        const pLon = longitude + fallbackOffsetRef.current.lon;
+        setProtectedLocation(pLat, pLon, metrics);
+      }
+    }
+
+    return result.protectedLocation;
+  }, [
+    buildFallbackProfile,
+    isMockLocationRunning,
+    recordActivity,
+    setIsConnected,
+    setPrivacyMetrics,
+    setProtectedLocation,
+    updatePrivacyProfile,
+  ]);
+
+  const seedProfileFromReal = useCallback(async (): Promise<PrivacyProfile | null> => {
+    if (Platform.OS !== 'android') {
+      return null;
+    }
+
+    try {
+      let lat: number | undefined;
+      let lon: number | undefined;
+      let spd = 0;
+
+      const real = await MockLocationModule.getLastRealLocation();
+      if (real) {
+        lat = real.latitude;
+        lon = real.longitude;
+        spd = real.speed || 0;
+      } else {
+        // Fallback to the last known real location from the store if native listener hasn't fired yet
+        const storeReal = useLocationStore.getState().realLocation;
+        if (storeReal) {
+          lat = storeReal.latitude;
+          lon = storeReal.longitude;
+        }
+      }
+
+      if (lat === undefined || lon === undefined) {
+        return null;
+      }
+
+      setRealLocation(lat, lon);
+      await applyPrivacyProfile(lat, lon, spd);
+      return zoneManagerRef.current.getProfile();
+    } catch (error) {
+      console.log('Failed to seed protection from real GPS:', error);
+      return null;
+    }
+  }, [applyPrivacyProfile, setRealLocation]);
+
+  const toggleProtection = useCallback(async (enabled: boolean) => {
+    // Guard: prevent concurrent or repeated invocations (fixes infinite log spam)
+    if (isTogglingRef.current) {
+      return;
+    }
+    isTogglingRef.current = true;
+
+    try {
+      lastUpdateRef.current = 0;
+
+      if (!enabled) {
+        // Stop mock location FIRST before switching mode.
+        // This ensures expo-location doesn't read stale mock coordinates.
+        await stopProtectionService();
+        // Wait for the mock location service to fully tear down
+        // (removeTestProvider + disable fused mock mode)
+        await new Promise(resolve => setTimeout(resolve, 500));
+
+        // Ignore expo-location updates for 5 seconds after turning off mock location.
+        // This prevents the Android Fused Location Provider from giving us a cached mock location
+        // right after we stop the mock provider. The UI will just use the last true real location
+        // from the store during this grace period.
+        ignoreFusedLocationUntil.current = Date.now() + 5000;
+
+        setPrivacyMode('exact');
+        clearProtectedLocation();
+        zoneManagerRef.current.clearProfile();
+        lastProfileRef.current = null;
+        lastMetricsRef.current = null;
+        recordActivity(false);
+        // NOTE: No getCurrentPositionAsync here — the location useEffect
+        // automatically restarts with watchPositionAsync when isProtected
+        // changes to false, providing a fresh real location cleanly.
+        return;
+      }
+
+      // Toggling ON
+      setPrivacyMode('protected');
+
+      // Seed protected location from real GPS — returns real coords
+      // (protectedLocation from closure is null on first toggle, so we
+      //  use the returned coords directly to avoid a stale-closure issue)
+      const seededProfile = await seedProfileFromReal();
+      const profile = seededProfile ?? zoneManagerRef.current.getProfile();
+
+      if (profile) {
+        const started = await startProtectionService({
+          zoneCenterLat: profile.zone_center_lat,
+          zoneCenterLng: profile.zone_center_lng,
+          zoneRadiusMeters: profile.zone_radius_meters,
+          epsilon: profile.epsilon,
+        }, {
+          baseUrl: backendBaseUrl.current,
+          authToken: null,
+        });
+        if (!started) {
+          // Mock location not configured — revert to exact mode
+          setPrivacyMode('exact');
+          clearProtectedLocation();
+        }
+      }
+    } finally {
+      isTogglingRef.current = false;
+    }
+  }, [
+    clearProtectedLocation,
+    recordActivity,
+    seedProfileFromReal,
+    setPrivacyMode,
+    startProtectionService,
+    stopProtectionService,
+  ]);
+
+  // Keep toggleProtectionRef always pointing to the latest version
+  // so the ProtectionDisabledListener effect never needs to re-register
+  useEffect(() => {
+    toggleProtectionRef.current = toggleProtection;
+  });
 
   // Check backend health on mount
   useEffect(() => {
@@ -57,61 +299,84 @@ export default function DashboardScreen() {
     checkBackendHealth();
   }, []);
 
-  // Start mock location when protection is enabled and setup is complete
+  // Register the native ProtectionDisabled listener ONCE using the stable ref.
+  // Previously this depended on `toggleProtection` directly, causing it to
+  // unmount/remount on every render → repeated native events → log spam.
   useEffect(() => {
-    const manageMockLocation = async () => {
-      if (isProtected && isMockLocationSetup && protectedLocation && !isMockLocationRunning) {
-        console.log('Starting mock location with protected coords:', protectedLocation);
-        await startMockLocation(protectedLocation.latitude, protectedLocation.longitude);
-      } else if (!isProtected && isMockLocationRunning) {
-        console.log('Stopping mock location');
-        await stopMockLocation();
-      }
-    };
-    manageMockLocation();
-  }, [isProtected, isMockLocationSetup, protectedLocation, isMockLocationRunning, startMockLocation, stopMockLocation]);
+    if (Platform.OS !== 'android') {
+      return undefined;
+    }
 
-  // Request location permissions and get current location
-  // When mock location is running, we use the native GPS listener to get REAL location
-  // This prevents the feedback loop where we'd read our own mock location
+    const subscription = MockLocationModule.addProtectionDisabledListener(() => {
+      // Always call the latest version of toggleProtection via the ref
+      void toggleProtectionRef.current(false);
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // Empty deps: register once on mount, use ref for latest callback
+
+  // Keep UI in sync with the protected coordinates used by the native service
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !isProtected) {
+      return undefined;
+    }
+
+    const subscription = MockLocationModule.addProtectedLocationListener((location) => {
+      const metrics = lastMetricsRef.current || { k: 0, l: 0, epsilon: 0 };
+      setProtectedLocation(location.latitude, location.longitude, metrics);
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [isProtected, setProtectedLocation]);
+
+  // Sync local cache when the native service refreshes the privacy profile
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !isProtected) {
+      return undefined;
+    }
+
+    const subscription = MockLocationModule.addPrivacyProfileUpdatedListener((payload) => {
+      const updatedProfile: PrivacyProfile = {
+        zone_center_lat: payload.zone_center_lat,
+        zone_center_lng: payload.zone_center_lng,
+        zone_radius_meters: payload.zone_radius_meters,
+        epsilon: payload.epsilon,
+        k: payload.k ?? lastMetricsRef.current?.k ?? 0,
+        l: payload.l ?? lastMetricsRef.current?.l ?? 0,
+        privacy_status: 'protected',
+      };
+
+      const metrics = { k: updatedProfile.k, l: updatedProfile.l, epsilon: updatedProfile.epsilon };
+      lastMetricsRef.current = metrics;
+      setPrivacyMetrics(metrics);
+      zoneManagerRef.current.setProfile(updatedProfile);
+      lastProfileRef.current = updatedProfile;
+      setIsConnected(true);
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [isProtected, setIsConnected, setPrivacyMetrics]);
+
+  // Request location permissions and get current location.
+  //
+  // When mock location is running on Android, we listen to the native
+  // RealLocationUpdate event to update the "real location" dot on the map.
+  // We do NOT call applyPrivacyProfile() here — the native foreground
+  // service handles protected-location generation and backend refresh
+  // autonomously and emits ProtectedLocationUpdate events (handled by
+  // the separate useEffect above).
+  //
+  // When protection is OFF, we use expo-location as before.
   useEffect(() => {
     let locationSubscription: Location.LocationSubscription | null = null;
     let realGpsSubscription: { remove: () => void } | null = null;
-
-    const processLocation = async (latitude: number, longitude: number, speed: number) => {
-      console.log('Processing real location:', { latitude, longitude });
-      
-      setRealLocation(latitude, longitude);
-      setIsLoading(false);
-
-      // Send to backend for privacy protection
-      if (isProtected) {
-        try {
-          const response = await protectLocation(latitude, longitude, speed);
-          setProtectedLocation(
-            response.protected_latitude,
-            response.protected_longitude,
-            { k: response.k, l: response.l, epsilon: response.epsilon }
-          );
-          setIsConnected(true);
-          hasLoggedBackendError.current = false;
-        } catch (apiError) {
-          if (!hasLoggedBackendError.current) {
-            console.log('API error, using mock protection:', apiError);
-            hasLoggedBackendError.current = true;
-          }
-          // Fallback to simple offset if backend is unavailable
-          const latOffset = (Math.random() - 0.5) * 0.004;
-          const lonOffset = (Math.random() - 0.5) * 0.004;
-          setProtectedLocation(
-            latitude + latOffset,
-            longitude + lonOffset,
-            { k: 5, l: 3, epsilon: 0.5 }
-          );
-          setIsConnected(false);
-        }
-      }
-    };
 
     const startLocationUpdates = async () => {
       try {
@@ -126,30 +391,43 @@ export default function DashboardScreen() {
           return;
         }
 
-        if (isMockLocationRunning) {
-          // When mock location is active, use native GPS listener to get REAL location
-          // This bypasses the mock location and reads directly from GPS hardware
+        if (Platform.OS === 'android' && isProtected) {
+          // ── MOCK ACTIVE ─────────────────────────────────────────
+          // Listen to native RealLocationUpdate events from the
+          // foreground service.  Only update the store so the
+          // real-location dot moves on the map.  No throttle, no
+          // backend call — the native service does all of that.
           console.log('Using native GPS listener (mock active)');
-          
-          await MockLocationModule.startRealGpsListener();
-          
+
           realGpsSubscription = MockLocationModule.addRealLocationListener((location) => {
-            processLocation(location.latitude, location.longitude, location.speed);
+            setRealLocation(location.latitude, location.longitude);
+            setIsLoading(false);
           });
         } else {
-          // Normal mode - use expo-location
+          // ── NORMAL MODE ─────────────────────────────────────────
+          // Use expo-location (fused provider).
+          const updateIntervalMs = NORMAL_LOCATION_UPDATE_INTERVAL_MS;
           console.log('Using expo-location (mock inactive)');
           
           locationSubscription = await Location.watchPositionAsync(
             {
               accuracy: Location.Accuracy.Balanced,
-              timeInterval: 5000,
-              distanceInterval: 10,
+              timeInterval: updateIntervalMs,
+              distanceInterval: 0,
             },
             async (location) => {
+              if (Date.now() < ignoreFusedLocationUntil.current) {
+                console.log('Ignoring cached fused location after toggle off');
+                return;
+              }
               const { latitude, longitude } = location.coords;
               const speed = location.coords.speed || 0;
-              processLocation(latitude, longitude, speed);
+
+              setRealLocation(latitude, longitude);
+              setIsLoading(false);
+
+              clearProtectedLocation();
+              recordActivity(false);
             }
           );
         }
@@ -171,17 +449,24 @@ export default function DashboardScreen() {
       }
       if (realGpsSubscription) {
         realGpsSubscription.remove();
-        MockLocationModule.stopRealGpsListener();
+      }
+      if (updateTimerRef.current) {
+        clearTimeout(updateTimerRef.current);
       }
     };
-  }, [isProtected, isMockLocationRunning, setRealLocation, setProtectedLocation]);
+  }, [
+    isProtected,
+    setRealLocation,
+    clearProtectedLocation,
+    recordActivity,
+  ]);
 
   // Display values
   const displayRealLocation = realLocation 
     ? { lat: realLocation.latitude, lng: realLocation.longitude }
     : null;
 
-  const displayProtectedLocation = protectedLocation
+  const displayProtectedLocation = isProtected && protectedLocation
     ? { lat: protectedLocation.latitude, lng: protectedLocation.longitude }
     : displayRealLocation;
 
@@ -226,6 +511,22 @@ export default function DashboardScreen() {
 
         {/* Privacy Status Card */}
         <PrivacyStatusCard isActive={isProtected} />
+
+        <View style={[globalStyles.card, styles.toggleCard]}>
+          <View style={styles.toggleRow}>
+            <View>
+              <Text style={typography.label}>Location Protection</Text>
+              <Text style={typography.caption}>
+                {isProtected ? 'Protected location shared with apps' : 'Exact location shared'}
+              </Text>
+            </View>
+            <Switch
+              value={isProtected}
+              onValueChange={toggleProtection}
+              trackColor={{ false: colors.neutral.border, true: colors.semantic.success }}
+            />
+          </View>
+        </View>
 
         {/* Mock Location Status */}
         {isMockLocationSetup && (
@@ -400,6 +701,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.m,
     paddingVertical: spacing.xs,
     borderRadius: 12,
+  },
+  toggleCard: {
+    padding: spacing.m,
+    marginTop: spacing.m,
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.m,
   },
   setupPromptCard: {
     ...globalStyles.card,

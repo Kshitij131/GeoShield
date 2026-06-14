@@ -12,10 +12,11 @@ class LocationRequest(BaseModel):
     timestamp: str = Field(..., description="ISO‑8601 timestamp string")
 
 
-class LocationResponse(BaseModel):
-    protected_latitude: float
-    protected_longitude: float
+class PrivacyProfileResponse(BaseModel):
+    zone_center_lat: float
+    zone_center_lng: float
+    zone_radius_meters: int
+    epsilon: float
     k: int
     l: int
-    epsilon: float
     privacy_status: str

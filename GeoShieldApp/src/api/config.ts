@@ -31,8 +31,8 @@ const getDefaultApiUrl = (): string => {
 
   // For physical device: use your computer's WiFi IP
   // Change this IP to match your network
-  const PHYSICAL_DEVICE_IP = '10.20.49.207';
-  
+  const PHYSICAL_DEVICE_IP = '10.20.16.195';
+
   if (__DEV__) {
     const expoHostApiUrl = getExpoHostApiUrl();
     if (expoHostApiUrl) {
@@ -46,7 +46,7 @@ const getDefaultApiUrl = (): string => {
       return 'http://localhost:8000';
     }
   }
-  
+
   // Production URL (update when deploying)
   return `http://${PHYSICAL_DEVICE_IP}:8000`;
 };

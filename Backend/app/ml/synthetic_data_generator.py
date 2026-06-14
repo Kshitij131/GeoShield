@@ -16,6 +16,7 @@ Targets:
 
 Usage (from backend/):
     python -m app.ml.synthetic_data_generator
+    python -m app.ml.synthetic_data_generator --train-rows 100000 --test-rows 20000
 """
 
 import os
@@ -146,10 +147,26 @@ def generate_datasets(
 
 # ── CLI ───────────────────────────────────────────────────────────────────────
 if __name__ == "__main__":
+    import argparse
     import sys, os as _os
+
     sys.path.insert(0, _os.path.join(_os.path.dirname(__file__), "..", ".."))
 
-    train_df, test_df = generate_datasets()
+    parser = argparse.ArgumentParser(
+        description="Generate synthetic datasets for model training/testing.",
+    )
+    parser.add_argument("--train-rows", type=int, default=2200)
+    parser.add_argument("--test-rows", type=int, default=2200)
+    parser.add_argument("--train-seed", type=int, default=42)
+    parser.add_argument("--test-seed", type=int, default=123)
+    args = parser.parse_args()
+
+    train_df, test_df = generate_datasets(
+        n_train=args.train_rows,
+        n_test=args.test_rows,
+        train_seed=args.train_seed,
+        test_seed=args.test_seed,
+    )
 
     print("\n── Training Dataset Schema ──")
     print(train_df.dtypes.to_string())

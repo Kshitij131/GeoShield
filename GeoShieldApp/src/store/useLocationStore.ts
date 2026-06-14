@@ -2,6 +2,14 @@ import { create } from 'zustand';
 
 export type PrivacyMode = 'protected' | 'exact';
 
+export interface ActivityLogEntry {
+  id: string;
+  appName: string;
+  iconName?: string;
+  timestamp: string;
+  isProtected: boolean;
+}
+
 interface MockLocationState {
   isEnabled: boolean;
   isRunning: boolean;
@@ -15,20 +23,27 @@ interface LocationState {
   isLoading: boolean;
   privacyMetrics: { k: number; l: number; epsilon: number } | null;
   mockLocation: MockLocationState;
+  logsEnabled: boolean;
+  activityLog: ActivityLogEntry[];
   
   setRealLocation: (lat: number, lon: number) => void;
   setProtectedLocation: (lat: number, lon: number, metrics: { k: number; l: number; epsilon: number }) => void;
+  setPrivacyMetrics: (metrics: { k: number; l: number; epsilon: number }) => void;
+  clearProtectedLocation: () => void;
   setPrivacyMode: (mode: PrivacyMode) => void;
   setIsLoading: (loading: boolean) => void;
   setMockLocationEnabled: (enabled: boolean) => void;
   setMockLocationRunning: (running: boolean) => void;
   setMockLocationSetupComplete: (complete: boolean) => void;
+  setLogsEnabled: (enabled: boolean) => void;
+  addActivityLog: (entry: Omit<ActivityLogEntry, 'id'>) => void;
+  clearActivityLog: () => void;
 }
 
 export const useLocationStore = create<LocationState>((set) => ({
   realLocation: null,
   protectedLocation: null,
-  privacyMode: 'protected',
+  privacyMode: 'exact',
   isLoading: false,
   privacyMetrics: null,
   mockLocation: {
@@ -36,12 +51,16 @@ export const useLocationStore = create<LocationState>((set) => ({
     isRunning: false,
     isSetupComplete: false,
   },
+  logsEnabled: true,
+  activityLog: [],
 
   setRealLocation: (latitude, longitude) => set({ realLocation: { latitude, longitude } }),
   setProtectedLocation: (latitude, longitude, metrics) => set({ 
     protectedLocation: { latitude, longitude }, 
     privacyMetrics: metrics 
   }),
+  setPrivacyMetrics: (metrics) => set({ privacyMetrics: metrics }),
+  clearProtectedLocation: () => set({ protectedLocation: null, privacyMetrics: null }),
   setPrivacyMode: (mode) => set({ privacyMode: mode }),
   setIsLoading: (loading) => set({ isLoading: loading }),
   setMockLocationEnabled: (enabled) => set((state) => ({ 
@@ -53,4 +72,15 @@ export const useLocationStore = create<LocationState>((set) => ({
   setMockLocationSetupComplete: (complete) => set((state) => ({ 
     mockLocation: { ...state.mockLocation, isSetupComplete: complete } 
   })),
+  setLogsEnabled: (enabled) => set({ logsEnabled: enabled }),
+  addActivityLog: (entry) =>
+    set((state) => {
+      const newEntry: ActivityLogEntry = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        ...entry,
+      };
+      const nextLog = [newEntry, ...state.activityLog].slice(0, 50);
+      return { activityLog: nextLog };
+    }),
+  clearActivityLog: () => set({ activityLog: [] }),
 }));

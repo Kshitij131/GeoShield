@@ -1,6 +1,6 @@
 import { useEffect, useCallback, useRef } from 'react';
 import { Platform, Alert } from 'react-native';
-import MockLocationModule from '../native/MockLocationModule';
+import MockLocationModule, { BackendConfigParams, PrivacyProfileParams } from '../native/MockLocationModule';
 import { useLocationStore } from '../store/useLocationStore';
 
 /**
@@ -12,7 +12,6 @@ import { useLocationStore } from '../store/useLocationStore';
  */
 export function useMockLocation() {
   const { 
-    protectedLocation, 
     mockLocation,
     setMockLocationRunning,
     setMockLocationSetupComplete,
@@ -35,7 +34,10 @@ export function useMockLocation() {
   }, [setMockLocationSetupComplete]);
 
   // Start mock location service
-  const startMockLocation = useCallback(async (latitude: number, longitude: number) => {
+  const startProtectionService = useCallback(async (
+    profile: PrivacyProfileParams,
+    backendConfig: BackendConfigParams
+  ) => {
     if (Platform.OS !== 'android') {
       console.log('Mock location only supported on Android');
       return false;
@@ -49,6 +51,7 @@ export function useMockLocation() {
 
     try {
       const isSetup = await MockLocationModule.isMockLocationAppEnabled();
+      setMockLocationSetupComplete(isSetup);
       
       if (!isSetup) {
         Alert.alert(
@@ -60,7 +63,7 @@ export function useMockLocation() {
         return false;
       }
 
-      await MockLocationModule.startMockLocation(latitude, longitude);
+      await MockLocationModule.startProtectionService(profile, backendConfig);
       setMockLocationRunning(true);
       isStartingRef.current = false;
       return true;
@@ -80,33 +83,33 @@ export function useMockLocation() {
       isStartingRef.current = false;
       return false;
     }
-  }, [setMockLocationRunning]);
+  }, [setMockLocationRunning, setMockLocationSetupComplete]);
 
   // Update mock location coordinates
-  const updateMockLocation = useCallback(async (latitude: number, longitude: number) => {
+  const updatePrivacyProfile = useCallback(async (profile: PrivacyProfileParams) => {
     if (Platform.OS !== 'android') return false;
 
     try {
       const isRunning = await MockLocationModule.isServiceRunning();
-      
+
       if (isRunning) {
-        await MockLocationModule.updateMockLocation(latitude, longitude);
+        await MockLocationModule.updatePrivacyProfile(profile);
         return true;
       }
-      
+
       return false;
     } catch (error) {
-      console.error('Failed to update mock location:', error);
+      console.error('Failed to update privacy profile:', error);
       return false;
     }
   }, []);
 
   // Stop mock location service
-  const stopMockLocation = useCallback(async () => {
+  const stopProtectionService = useCallback(async () => {
     if (Platform.OS !== 'android') return false;
 
     try {
-      await MockLocationModule.stopMockLocation();
+      await MockLocationModule.stopProtectionService();
       setMockLocationRunning(false);
       return true;
     } catch (error) {
@@ -129,29 +132,19 @@ export function useMockLocation() {
     }
   }, [setMockLocationRunning]);
 
-  // Auto-update mock location when protected location changes
-  useEffect(() => {
-    if (
-      Platform.OS === 'android' && 
-      mockLocation.isRunning && 
-      protectedLocation
-    ) {
-      updateMockLocation(protectedLocation.latitude, protectedLocation.longitude);
-    }
-  }, [protectedLocation, mockLocation.isRunning, updateMockLocation]);
-
   // Check setup status on mount
   useEffect(() => {
     checkSetup();
-  }, [checkSetup]);
+    checkServiceStatus();
+  }, [checkSetup, checkServiceStatus]);
 
   return {
     isSupported: Platform.OS === 'android',
     isSetupComplete: mockLocation.isSetupComplete,
     isRunning: mockLocation.isRunning,
-    startMockLocation,
-    updateMockLocation,
-    stopMockLocation,
+    startProtectionService,
+    updatePrivacyProfile,
+    stopProtectionService,
     checkSetup,
     checkServiceStatus,
   };
