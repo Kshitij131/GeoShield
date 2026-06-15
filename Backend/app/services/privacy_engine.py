@@ -145,4 +145,5 @@ def protect_location(
         "l": l,
         "epsilon": epsilon,
         "privacy_status": "protected",
+        "k_neighbours": [{"lat": p[0], "lon": p[1]} for p in neighbours],
     }

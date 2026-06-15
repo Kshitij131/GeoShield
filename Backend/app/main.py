@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.database import init_db
 from app.ml.model_loader import load_model
 from app.api.location_routes import router as location_router
+from app.api.dashboard_routes import router as dashboard_router
 
 # ── Logging ───────────────────────────────────────────────────────────────────
 logging.basicConfig(
@@ -74,3 +75,4 @@ app.add_middleware(
 
 # ── Routes ────────────────────────────────────────────────────────────────────
 app.include_router(location_router)
+app.include_router(dashboard_router)

@@ -2,6 +2,7 @@
 API routes for location protection.
 """
 
+import uuid
 import logging
 from datetime import datetime
 
@@ -13,6 +14,7 @@ from app.ml.model_loader import get_model
 from app.schemas.location_schema import LocationRequest, PrivacyProfileResponse
 from app.services.location_service import build_feature_vector
 from app.services.privacy_engine import protect_location
+from app.state import live_monitor_queue
 
 logger = logging.getLogger("geoshield")
 
@@ -97,7 +99,7 @@ def protect_location_endpoint(
         result["k"], result["l"], result["epsilon"],
     )
 
-    return PrivacyProfileResponse(
+    response = PrivacyProfileResponse(
         zone_center_lat=result["zone_center_lat"],
         zone_center_lng=result["zone_center_lng"],
         zone_radius_meters=result["zone_radius_meters"],
@@ -106,3 +108,22 @@ def protect_location_endpoint(
         epsilon=result["epsilon"],
         privacy_status=result["privacy_status"],
     )
+
+    # ── Append to ephemeral live-monitor queue ────────────────────────
+    log_entry = {
+        "request_id": str(uuid.uuid4()),
+        "timestamp": ts.isoformat(),
+        "real_lat": req.latitude,
+        "real_lon": req.longitude,
+        "protected_lat": response.zone_center_lat,
+        "protected_lon": response.zone_center_lng,
+        "zone_radius_meters": response.zone_radius_meters,
+        "epsilon": response.epsilon,
+        "k": response.k,
+        "l": response.l,
+        "privacy_status": response.privacy_status,
+        "k_neighbours": result.get("k_neighbours", []),
+    }
+    live_monitor_queue.append(log_entry)
+
+    return response

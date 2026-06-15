@@ -59,17 +59,26 @@ def seed_poi_data():
     query = _build_overpass_query()
     print("📡 Querying Overpass API for Bangalore POIs …")
 
-    resp = requests.get(OVERPASS_URL, params={"data": query}, timeout=180)
+    headers = {
+        "User-Agent": "GeoShield_App/1.0 (contact@geoshield.local)"
+    }
+    
+    # 1. Changed requests.get to requests.post
+    # 2. Changed params= to data=
+    # 3. Added headers=headers
+    resp = requests.post(OVERPASS_URL, data={"data": query}, headers=headers, timeout=180)
     resp.raise_for_status()
     elements = resp.json().get("elements", [])
     print(f"   ↳ received {len(elements)} raw elements")
 
     db = SessionLocal()
     inserted = 0
+    
     try:
         for el in elements:
             if el.get("type") != "node":
                 continue
+                
             tags = el.get("tags", {})
             category, score = _classify_element(tags)
             if category is None:
@@ -77,23 +86,39 @@ def seed_poi_data():
 
             lat = el["lat"]
             lon = el["lon"]
-            name = tags.get("name", None)
+            
+            # Safe fallback for missing names
+            raw_name = tags.get("name", None)
+            name = raw_name if raw_name else f"Unnamed {category.title()}"
 
-            db.execute(
-                text(
-                    """
-                    INSERT INTO poi (name, category, latitude, longitude, geom, sensitivity_score)
-                    VALUES (:name, :category, :lat, :lon, ST_SetSRID(ST_Point(:lon, :lat), 4326), :score)
-                    """
-                ),
-                {"name": name, "category": category, "lat": lat, "lon": lon, "score": score},
-            )
-            inserted += 1
+            try:
+                db.execute(
+                    text(
+                        """
+                        INSERT INTO poi (name, category, latitude, longitude, geom, sensitivity_score)
+                        VALUES (:name, :category, :lat, :lon, ST_SetSRID(ST_Point(:lon, :lat), 4326), :score)
+                        """
+                    ),
+                    {"name": name, "category": category, "lat": lat, "lon": lon, "score": score},
+                )
+                inserted += 1
+                
+                # Commit every 100 rows to save progress!
+                if inserted % 100 == 0:
+                    db.commit()
+                    
+            except Exception as inner_e:
+                # If ONE specific POI fails, print the error but keep the loop going
+                db.rollback()
+                print(f"⚠️ Failed to insert POI {name}: {inner_e}")
+                continue
 
+        # Final commit for the remaining rows
         db.commit()
-        print(f"✅ Inserted {inserted} POIs into the `poi` table.")
-    except Exception:
+        print(f"✅ Successfully inserted {inserted} POIs into the `poi` table.")
+        
+    except Exception as e:
+        print(f"❌ Fatal Error during seeding: {e}")
         db.rollback()
-        raise
     finally:
         db.close()

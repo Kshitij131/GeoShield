@@ -646,20 +646,23 @@ class MockLocationService : Service() {
         val profile = fetchProfileFromBackend(baseUrl, latitude, longitude, speed)
         
         Handler(Looper.getMainLooper()).post {
-            if (profile != null) {
+            // NEW CHECK: Ensure profile exists AND epsilon is actually valid (> 0)
+            if (profile != null && profile.epsilon > 0.0) {
                 updatePrivacyProfile(profile)
                 emitProfileUpdated(profile)
             } else {
-                // --- NEW OFFLINE LOGIC ---
-                Log.w(TAG, "Backend offline: Applying hardcoded fallback profile")
+                // --- OFFLINE / SILENT FAILURE LOGIC ---
+                Log.w(TAG, "Backend offline or returned invalid dummy profile: Applying hardcoded fallback")
+                
                 val fallbackProfile = PrivacyProfile(
                     zoneCenterLat = latitude,
                     zoneCenterLng = longitude,
                     zoneRadiusMeters = 500.0,
-                    epsilon = 0.5, // Hardcoded epsilon
-                    k = 5,         // Hardcoded k
-                    l = 3          // Hardcoded l
+                    epsilon = 0.02, // The ~400m jump to defeat Google Maps snapping
+                    k = 5,
+                    l = 3
                 )
+                
                 // Instantly apply these hardcoded values to the native engine
                 updatePrivacyProfile(fallbackProfile)
                 

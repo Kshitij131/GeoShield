@@ -94,95 +94,180 @@ export default function DashboardScreen() {
     };
   }, []);
 
-  const applyPrivacyProfile = useCallback(async (latitude: number, longitude: number, speed: number) => {
+  // const applyPrivacyProfile = useCallback(async (latitude: number, longitude: number, speed: number) => {
+  //   const manager = zoneManagerRef.current;
+  //   let result = await manager.processLocation(latitude, longitude, speed);
+  //   let profile = result.profile;
+
+  //   // if (!profile) {
+  //   //   if (!hasLoggedBackendError.current) {
+  //   //     console.log('API error, using offline profile');
+  //   //     hasLoggedBackendError.current = true;
+  //   //   }
+  //   //   profile = buildFallbackProfile(latitude, longitude);
+  //   //   manager.setProfile(profile);
+  //   //   result = await manager.processLocation(latitude, longitude, speed);
+  //   //   setIsConnected(false);
+  //   // } else {
+  //   //   setIsConnected(true);
+  //   //   hasLoggedBackendError.current = false;
+  //   // }
+
+  //   // const metrics = { k: profile.k, l: profile.l, epsilon: profile.epsilon };
+  //   // lastMetricsRef.current = metrics;
+  //   // setPrivacyMetrics(metrics);
+  //   // recordActivity(true);
+
+  //   // const profileParams: PrivacyProfileParams = {
+  //   //   zoneCenterLat: profile.zone_center_lat,
+  //   //   zoneCenterLng: profile.zone_center_lng,
+  //   //   zoneRadiusMeters: profile.zone_radius_meters,
+  //   //   epsilon: profile.epsilon,
+  //   // };
+
+  //   // const lastProfile = lastProfileRef.current;
+  //   // const profileChanged =
+  //   //   !lastProfile ||
+  //   //   lastProfile.zone_center_lat !== profile.zone_center_lat ||
+  //   //   lastProfile.zone_center_lng !== profile.zone_center_lng ||
+  //   //   lastProfile.zone_radius_meters !== profile.zone_radius_meters ||
+  //   //   lastProfile.epsilon !== profile.epsilon;
+
+  //   // if (profileChanged) {
+  //   //   lastProfileRef.current = profile;
+  //   //   if (isMockLocationRunning) {
+  //   //     await updatePrivacyProfile(profileParams);
+  //   //   }
+  //   // }
+
+  //   // if (Platform.OS !== 'android' || !isMockLocationRunning) {
+  //   //   if (result.protectedLocation) {
+  //   //     setProtectedLocation(
+  //   //       result.protectedLocation.latitude,
+  //   //       result.protectedLocation.longitude,
+  //   //       metrics
+  //   //     );
+  //   //   } else {
+  //   //     const pLat = latitude + fallbackOffsetRef.current.lat;
+  //   //     const pLon = longitude + fallbackOffsetRef.current.lon;
+  //   //     setProtectedLocation(pLat, pLon, metrics);
+  //   //   }
+  //   // }
+  //   // ─── OFFLINE MODE (API ERROR) ──────────────────────────────────
+  //   if (!profile) {
+  //     if (!hasLoggedBackendError.current) {
+  //       console.log('API error, forcing hardcoded offline offset');
+  //       hasLoggedBackendError.current = true;
+  //     }
+  //     setIsConnected(false);
+
+  //     // 1. Setup hardcoded fallback metrics
+  //     const fallbackMetrics = { k: 5, l: 3, epsilon: 0.5 };
+  //     lastMetricsRef.current = fallbackMetrics;
+  //     setPrivacyMetrics(fallbackMetrics);
+  //     recordActivity(true);
+
+  //     // 2. Force the hardcoded offset calculation directly
+  //     const pLat = latitude + fallbackOffsetRef.current.lat;
+  //     const pLon = longitude + fallbackOffsetRef.current.lon;
+
+  //     // 3. Update the UI directly
+  //     if (Platform.OS !== 'android' || !isMockLocationRunning) {
+  //       setProtectedLocation(pLat, pLon, fallbackMetrics);
+  //     }
+
+  //     // Short-circuit the function right here
+  //     return { latitude: pLat, longitude: pLon }; 
+  //   }
+
+  //   // ─── ONLINE MODE (API SUCCESS) ─────────────────────────────────
+  //   setIsConnected(true);
+  //   hasLoggedBackendError.current = false;
+
+  //   const metrics = { k: profile.k, l: profile.l, epsilon: profile.epsilon };
+  //   lastMetricsRef.current = metrics;
+  //   setPrivacyMetrics(metrics);
+  //   recordActivity(true);
+
+  //   const profileParams: PrivacyProfileParams = {
+  //     zoneCenterLat: profile.zone_center_lat,
+  //     zoneCenterLng: profile.zone_center_lng,
+  //     zoneRadiusMeters: profile.zone_radius_meters,
+  //     epsilon: profile.epsilon,
+  //   };
+
+  //   const lastProfile = lastProfileRef.current;
+  //   const profileChanged =
+  //     !lastProfile ||
+  //     lastProfile.zone_center_lat !== profile.zone_center_lat ||
+  //     lastProfile.zone_center_lng !== profile.zone_center_lng ||
+  //     lastProfile.zone_radius_meters !== profile.zone_radius_meters ||
+  //     lastProfile.epsilon !== profile.epsilon;
+
+  //   if (profileChanged) {
+  //     lastProfileRef.current = profile;
+  //     if (isMockLocationRunning) {
+  //       await updatePrivacyProfile(profileParams);
+  //     }
+  //   }
+
+  //   if (Platform.OS !== 'android' || !isMockLocationRunning) {
+  //     if (result.protectedLocation) {
+  //       setProtectedLocation(
+  //         result.protectedLocation.latitude,
+  //         result.protectedLocation.longitude,
+  //         metrics
+  //       );
+  //     }
+  //   }
+
+  //   return result.protectedLocation;
+  // }, [
+  //   buildFallbackProfile,
+  //   isMockLocationRunning,
+  //   recordActivity,
+  //   setIsConnected,
+  //   setPrivacyMetrics,
+  //   setProtectedLocation,
+  //   updatePrivacyProfile,
+  // ]);
+ const applyPrivacyProfile = useCallback(async (latitude: number, longitude: number, speed: number) => {
     const manager = zoneManagerRef.current;
     let result = await manager.processLocation(latitude, longitude, speed);
     let profile = result.profile;
 
-    // if (!profile) {
-    //   if (!hasLoggedBackendError.current) {
-    //     console.log('API error, using offline profile');
-    //     hasLoggedBackendError.current = true;
-    //   }
-    //   profile = buildFallbackProfile(latitude, longitude);
-    //   manager.setProfile(profile);
-    //   result = await manager.processLocation(latitude, longitude, speed);
-    //   setIsConnected(false);
-    // } else {
-    //   setIsConnected(true);
-    //   hasLoggedBackendError.current = false;
-    // }
-
-    // const metrics = { k: profile.k, l: profile.l, epsilon: profile.epsilon };
-    // lastMetricsRef.current = metrics;
-    // setPrivacyMetrics(metrics);
-    // recordActivity(true);
-
-    // const profileParams: PrivacyProfileParams = {
-    //   zoneCenterLat: profile.zone_center_lat,
-    //   zoneCenterLng: profile.zone_center_lng,
-    //   zoneRadiusMeters: profile.zone_radius_meters,
-    //   epsilon: profile.epsilon,
-    // };
-
-    // const lastProfile = lastProfileRef.current;
-    // const profileChanged =
-    //   !lastProfile ||
-    //   lastProfile.zone_center_lat !== profile.zone_center_lat ||
-    //   lastProfile.zone_center_lng !== profile.zone_center_lng ||
-    //   lastProfile.zone_radius_meters !== profile.zone_radius_meters ||
-    //   lastProfile.epsilon !== profile.epsilon;
-
-    // if (profileChanged) {
-    //   lastProfileRef.current = profile;
-    //   if (isMockLocationRunning) {
-    //     await updatePrivacyProfile(profileParams);
-    //   }
-    // }
-
-    // if (Platform.OS !== 'android' || !isMockLocationRunning) {
-    //   if (result.protectedLocation) {
-    //     setProtectedLocation(
-    //       result.protectedLocation.latitude,
-    //       result.protectedLocation.longitude,
-    //       metrics
-    //     );
-    //   } else {
-    //     const pLat = latitude + fallbackOffsetRef.current.lat;
-    //     const pLon = longitude + fallbackOffsetRef.current.lon;
-    //     setProtectedLocation(pLat, pLon, metrics);
-    //   }
-    // }
-    // ─── OFFLINE MODE (API ERROR) ──────────────────────────────────
-    if (!profile) {
+    // ─── OFFLINE MODE (API ERROR OR SILENT DUMMY PROFILE) ─────────
+    // We must check if epsilon is 0 to catch the silent failure
+    if (!profile || profile.epsilon === 0) {
       if (!hasLoggedBackendError.current) {
-        console.log('API error, forcing hardcoded offline offset');
+        console.log('API error or invalid profile, forcing offline fallback');
         hasLoggedBackendError.current = true;
       }
       setIsConnected(false);
 
-      // 1. Setup hardcoded fallback metrics
-      const fallbackMetrics = { k: 5, l: 3, epsilon: 0.5 };
-      lastMetricsRef.current = fallbackMetrics;
-      setPrivacyMetrics(fallbackMetrics);
-      recordActivity(true);
+      // 1. Force the correct fallback values (0.02 epsilon = ~400m jump)
+      profile = {
+        zone_center_lat: latitude,
+        zone_center_lng: longitude,
+        zone_radius_meters: 500,
+        epsilon: 0.02, 
+        k: 5,
+        l: 3,
+        privacy_status: 'protected',
+      };
+      manager.setProfile(profile);
 
-      // 2. Force the hardcoded offset calculation directly
-      const pLat = latitude + fallbackOffsetRef.current.lat;
-      const pLon = longitude + fallbackOffsetRef.current.lon;
-
-      // 3. Update the UI directly
-      if (Platform.OS !== 'android' || !isMockLocationRunning) {
-        setProtectedLocation(pLat, pLon, fallbackMetrics);
-      }
-
-      // Short-circuit the function right here
-      return { latitude: pLat, longitude: pLon }; 
+      // 2. We MUST manually override the protected location!
+      // Otherwise, the manager will return your exact real coordinates.
+      result.protectedLocation = {
+        latitude: latitude + fallbackOffsetRef.current.lat,
+        longitude: longitude + fallbackOffsetRef.current.lon,
+      };
+    } else {
+      // ─── ONLINE MODE (API SUCCESS) ─────────────────────────────────
+      setIsConnected(true);
+      hasLoggedBackendError.current = false;
     }
-
-    // ─── ONLINE MODE (API SUCCESS) ─────────────────────────────────
-    setIsConnected(true);
-    hasLoggedBackendError.current = false;
 
     const metrics = { k: profile.k, l: profile.l, epsilon: profile.epsilon };
     lastMetricsRef.current = metrics;
@@ -211,6 +296,7 @@ export default function DashboardScreen() {
       }
     }
 
+    // Only update UI manually if Android native mocking isn't running
     if (Platform.OS !== 'android' || !isMockLocationRunning) {
       if (result.protectedLocation) {
         setProtectedLocation(
@@ -221,9 +307,8 @@ export default function DashboardScreen() {
       }
     }
 
-    return result.protectedLocation;
+    return result.protectedLocation || { latitude, longitude };
   }, [
-    buildFallbackProfile,
     isMockLocationRunning,
     recordActivity,
     setIsConnected,
